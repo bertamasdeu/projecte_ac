@@ -1,0 +1,134 @@
+﻿ANÀLISI DATASETS:
+
+
+
+
+UCI HAR (training domain):
+* 30 people, Samsung Galaxy S II on the waist, accelerometer + gyroscope at 50 Hz.
+* 10,299 windows of 2.56 s (128 readings, 50% overlap), already split 7,352 train / 2,947 test by person.
+* For each window: 561 pre-computed features (X_*.txt), label (y_*.txt), person (subject_*.txt) and the raw signals (Inertial Signals/).
+* 6 classes: WALKING, WALKING_UPSTAIRS, WALKING_DOWNSTAIRS, SITTING, STANDING, LAYING.
+Si observem y_train i y_test → Classes: valors de l’1 al 6.
+Si observem activity_labels.txt →
+   
+Si observem subject_train.txt i subject_test.txt → 7352 finestres de 2.56s al train i 2947 al test.
+Si observem X_train.txt i X_test.txt → Cada columna és una de les 561 característiques calculades sobre aquella finestra 
+A features.txt hi ha el nom de les 561 característiques i a features_info.txt hi ha la seva explicació.
+
+
+SI observem la carpeta Inertial Signals podem veure 9 fitxers que corresponen a 3 senyals per 3 eixos:
+
+
+Senyal
+	Fitxers
+	Què és
+	total_acc
+	_x, _y, _z
+	Acceleració total de l'acceleròmetre, amb la gravetat inclosa
+	body_acc
+	_x, _y, _z
+	Acceleració del cos: la total menys la gravetat
+	body_gyro
+	_x, _y, _z
+	Velocitat angular del giroscopi
+	* Cada fila és una finestra (7.352 files a train, 2.947 a test).
+* Cada columna és una lectura del sensor dins de la finestra: 128 columnes, de la primera a l'última lectura (2,56 s a 50 Hz).
+Per últim, tenim el Readme.txt on hi ha una descripcio general.
+
+
+MotionSense (test domain):
+* 24 people, iPhone 6s in the front pocket, 50 Hz.
+* 360 CSV files (one per person and trial), 1.41 M readings, in folders dws_*, ups_*, wlk_*, jog_*, sit_*, std_*.
+* Columns: attitude.roll/pitch/yaw, gravity.x/y/z, rotationRate.x/y/z, userAcceleration.x/y/z.
+* 6 classes: downstairs, upstairs, walking, jogging, sitting, standing.
+* data_subjects_info.csv: code, weight, height, age, gender of each person.
+
+
+Si observem el prefix de les carpetes de dades obtenim les classes disponibles:
+  
+
+Dins de cada carpeta tenim el 24 csv que son el nombre de persones.
+La informació de les persones està a MotionSense_data_subjects_info.csv on tenim el codi, weight, height, age i gender.
+Dins de tots els csv comparem el següent: attitude.roll, attitude.pitch, attitude.yaw, gravity.x, gravity.y, gravity.z, rotationRate.x, rotationRate.y, rotationRate.z, userAcceleration.x, userAcceleration.y, userAcceleration.z
+Tenim un total de 360 CSV.
+Per últim, tenim el Readme.txt on hi ha una descripcio general.
+
+
+
+
+Només tenim 5 classes compartides entre les dues bases de dades (LAYING és només d'UCI i jogging només de MotionSense) → Les classes són: walking, upstairs, downstairs, sitting, standing.
+
+
+Amb el codi comprovacions.py, comprovem:
+* Magnitud de la gravetat en seure: a MotionSense, el mòdul de gravity.x/y/z; a UCI, el de total_acc en finestres de SITTING. Ha de ser ≈ 1 a tots dos si les unitats coincideixen.
+* Quin eix domina la gravetat per cada activitat a cada dataset. Si no coincideix, tenim la prova que l'orientació del mòbil canvia.
+* Longitud dels 360 CSV i quantes finestres de 128 mostres (pas 64) en surten.
+Resultats obtinguts:
+UCI total_acc  |a| sitting: mean 1.021  std 0.010
+MS  gravity    |g| sitting: mean 1.000  std 0.000
+
+
+UCI: mitjana de total_acc per activitat
+     activity      x      y      z
+0     walking  0.995 -0.182 -0.069
+1    upstairs  0.949 -0.273 -0.155
+2  downstairs  0.992 -0.148 -0.056
+3     sitting  0.951  0.143  0.154
+4    standing  1.001 -0.163 -0.032
+5      laying  0.072  0.650  0.560
+
+
+MotionSense: mitjana de gravity per activitat
+            gravity.x  gravity.y  gravity.z
+activity                                   
+downstairs      0.025      0.871     -0.086
+jogging         0.051      0.881     -0.053
+sitting         0.119      0.313     -0.309
+standing       -0.024      0.950     -0.002
+upstairs        0.019      0.862     -0.112
+walking         0.039      0.873     -0.159
+
+
+Nombre de CSV: 360
+Lectures per CSV: min 377  mediana 2948  max 16424
+Total lectures: 1412865  | total finestres (128, pas 64): 21539
+activity
+downstairs    1952
+jogging       2025
+sitting       5221
+standing      4716
+upstairs      2350
+walking       5275
+Name: windows, dtype: int64
+1. Unitats: comparables, però amb matís
+UCI fa 1,021 (±0,010) i MotionSense 1,000 (±0,000), així que tots dos estan en g. Que MotionSense doni exactament 1,000 amb desviació 0 no és casualitat: el seu gravity ve normalitzat com a vector unitari pel sistema operatiu. A UCI, en canvi, total_acc és un senyal mesurat i conserva una mica de soroll i moviment. Per tant, la comprovació confirma les unitats, però no et diu res més sobre la qualitat dels senyals.
+2. Eix vertical
+* UCI (cintura): l'eix dominant és x (≈ +1 caminant, estant dret, pujant i baixant; 0,95 assegut). Estirat, la gravetat passa a y i z (0,65 i 0,56).
+* MotionSense (butxaca): l'eix dominant és y (0,87-0,95 en totes les activitats dretes), amb signe positiu.
+El mateix fet físic (estar de peu) apareix en un eix diferent a cada dataset. Això és la evidència directa que els eixos del sensor no apunten igual. Qualsevol característica per eix (mitjana de x, FFT de y...) significarà coses diferents als dos datasets, i les 561 d'UCI en contenen moltes.
+* A UCI, seure (x = 0,951) i estar dret (x = 1,001) gairebé no es distingeixen per la gravetat: el tors al maluc continua vertical.
+* A MotionSense, seure (y = 0,313, z = −0,309) i estar dret (y = 0,950) estan molt separats: la cuixa es posa horitzontal i el mòbil de la butxaca s'inclina.
+3. Finestres
+* 360 CSV, 1.412.865 lectures (coincideix amb el projecte) i 21.539 finestres, el doble que UCI. Mida de finestra comparable amb la mateixa configuració.
+* Els CSV són molt desiguals: de 377 lectures (~7 s) fins a 16.424 (~5 min), mediana ~59 s.
+* Les classes de MotionSense no estan equilibrades: seure, estar dret i caminar tenen 4.700-5.300 finestres, mentre que pujar, baixar i jogging en tenen 1.950-2.350. Ho hauràs de tenir en compte a la mètrica.
+Decisions a prendre davant el desajust en l’orientació (l'eix vertical és x a UCI i y a MotionSense):
+A. No corregir res (només característiques pròpies per eix)
+* Calculem les mateixes característiques (mitjana, energia, FFT...) sobre els mateixos senyals a tots dos datasets i entrenem sobre UCI sense alinear eixos.
+* Què treiem: mesura de quant cau el rendiment fora de domini. Serveix de baseline per a la W4: sense ella no pots dir si les altres opcions milloren.
+* Contra: les característiques per eix signifiquen coses diferents, així que s'espera una caiguda gran.
+B. Reassignar eixos (permutar i/o canviar signes)
+* Transformem els eixos de MotionSense perquè l'eix vertical coincideixi amb el d'UCI (y→x), i ajustem els altres dos.
+* Pros: és simple i manté la informació direccional.
+* Contra: l'eix vertical és clar, però els altres dos (endavant/endarrere i lateral) no ho són, perquè la cintura i la butxaca no giren igual. A més, el mapatge s'ha de justificar amb raonament físic o amb la documentació, no escollint el que doni millor resultat al test, perquè això seria fer trampa amb les dades de test.
+C. Característiques invariants a l'orientació
+* Treballem amb magnituds que no depenen d'on apunten els eixos: mòdul de l'acceleració, mòdul del giroscopi, etc., i en calculem estadístics i FFT.
+* Pros: no cal alinear res i funciona igual amb qualsevol posició del mòbil.
+* Contra: perds la direcció, que és justament el que ajuda a separar activitats com estirat contra dret, o pujar contra baixar escales. És probable que baixi el rendiment dins de domini.
+D. Descompondre respecte a la gravetat (vertical i horitzontal)
+* Es basa en la direcció de la gravetat com a referència. De l'acceleració treiem la component vertical (la projecció sobre la gravetat) i la magnitud horitzontal (el que queda). Aquestes dues no depenen de com està girat el mòbil.
+* Pros: és invariant com la C, però conserva la informació vertical, que és la més útil per distingir activitats.
+* Contra: és més feina. A MotionSense tens la gravetat a gravity.x/y/z, però a UCI l'hauràs d'estimar a partir de total_acc (per exemple, amb un filtre passa-baixos). Així que la gravetat no s'obté igual als dos datasets.
+W1
+Objectiu actual:
+* Objectiu: classificador que generalitzi a persones i mòbils nous.

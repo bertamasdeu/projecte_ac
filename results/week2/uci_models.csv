@@ -1,0 +1,6 @@
+model,accuracy,accuracy_std,f1_macro,f1_macro_std,temps_s
+Logistic Regression,0.958,0.0142,0.9573,0.0153,4.4948
+SVM lineal,0.9567,0.0138,0.9556,0.0151,3.6707
+SVM RBF,0.9384,0.0249,0.936,0.0278,9.8782
+Random Forest,0.9397,0.0255,0.9373,0.0271,31.0465
+Naive Bayes,0.7208,0.0238,0.7175,0.0333,0.6413

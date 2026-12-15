@@ -1,0 +1,6 @@
+,accuracy,accuracy,f1_macro,f1_macro
+,mean,std,mean,std
+scheme,,,,
+random_kfold_5,0.9844,0.0042,0.9852,0.0039
+groupkfold_5,0.9579,0.0144,0.9572,0.0155
+logo_30,0.9571,0.0457,0.9554,0.0519

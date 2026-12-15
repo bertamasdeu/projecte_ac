@@ -1,0 +1,150 @@
+"""
+Cross-domain UCI HAR -> MotionSense amb Random Forest (versió simplificada i comentada).
+
+IDEA: entrenem amb UCI i provem amb persones de MotionSense que el model no ha vist mai.
+Després anem afegint al train, d'una en una, persones de MotionSense i mirem si el resultat
+sobre el MATEIX test millora.
+
+QUÈ FA, EN 5 PASSOS:
+  1. Llegeix train.csv i test.csv (els que genera split_train_test.py).
+  2. Defineix el TEST: només les files de MotionSense de test.csv (6 persones). Aquest test
+     NO s'utilitza MAI per entrenar. Les files UCI de test.csv no es fan servir per a res.
+  3. Punt 0 de la corba: entrena un Random Forest NOMÉS amb UCI train (0 persones de MotionSense)
+     i l'avalua amb el test de MotionSense.
+  4. Afegeix les persones de MotionSense del train d'una en una (en ordre aleatori amb llavor
+     fixa), reentrena el model des de zero i l'avalua amb el mateix test.
+  5. Desa els resultats (cross_domain_results.csv) i fa el gràfic (cross_domain_curve.png).
+
+Les dades NO estan normalitzades (tal com les deixa build_common_dataset.py). Un Random Forest
+no necessita escalar les característiques, així que de moment no es normalitza res.
+
+L'ordre en què s'afegeixen les persones afecta la corba. Amb --repeats N es repeteix el procés
+amb N ordres diferents i el gràfic mostra la mitjana i la desviació.
+"""
+import argparse
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, f1_score
+
+# Columnes que NO són característiques (metadades i pesos); la resta són les 98 característiques
+META_COLS = ["dataset", "subject_global", "activity", "label", "uci_original_split",
+             "source_file", "window_index", "w_class", "w_dataset", "w_both"]
+LABELS = [0, 1, 2, 3, 4]    # les 5 classes comunes (walking, upstairs, downstairs, sitting, standing)
+
+
+# ------------------------------------------------------ MODEL I AVALUACIÓ
+def train_and_evaluate(X_train, y_train, X_test, y_test, seed):
+    """Entrena un Random Forest NOU amb X_train i el prova amb X_test. Retorna (accuracy, F1 macro)."""
+    # random_state fix: així la diferència entre punts de la corba ve de les dades, no de l'atzar del RF
+    model = RandomForestClassifier(n_estimators=200, random_state=seed, n_jobs=-1)
+    model.fit(X_train, y_train)
+    pred = model.predict(X_test)
+    return accuracy_score(y_test, pred), f1_score(y_test, pred, average="macro", labels=LABELS)
+
+
+# ------------------------------------------------------ UNA EXECUCIÓ (un ordre de persones)
+def run_one_order(order, uci_train, ms_train, features, X_test, y_test, seed, repeat):
+    """
+    order: llista de subjectes de MotionSense (train) en l'ordre en què s'afegiran.
+    Retorna una llista de files: una per cada nombre de persones MS afegides (0, 1, 2, ...).
+    """
+    rows = []
+    for k in range(len(order) + 1):                        # k = nombre de persones MS al train
+        added = order[:k]
+        ms_part = ms_train[ms_train["subject_global"].isin(added)]
+        train = pd.concat([uci_train, ms_part], ignore_index=True)   # UCI sempre hi és + k persones MS
+
+        acc, f1 = train_and_evaluate(train[features].to_numpy(), train["label"].to_numpy(),
+                                     X_test, y_test, seed)
+        rows.append({"repeat": repeat, "n_ms_subjects": k,
+                     "last_added": added[-1] if k > 0 else "-",   # l'última persona afegida
+                     "n_train_windows": len(train), "accuracy": acc, "f1_macro": f1})
+        print(f"  [ordre {repeat}] +{k:2d} persones MS ({len(train)} finestres)  "
+              f"acc={acc:.4f}  F1={f1:.4f}")
+    return rows
+
+
+# ------------------------------------------------------ GRÀFIC
+def plot_curve(results, out_path, n_test_subjects):
+    """Evolució d'accuracy i F1 macro segons el nombre de persones MS al train."""
+    fig, ax = plt.subplots(figsize=(9, 5))
+    for metric, color, name in (("accuracy", "tab:blue", "Accuracy"),
+                                ("f1_macro", "tab:orange", "F1 macro")):
+        pivot = results.pivot(index="n_ms_subjects", columns="repeat", values=metric)
+        mean, std = pivot.mean(axis=1), pivot.std(axis=1)
+        if pivot.shape[1] > 1:                              # si hi ha diverses repeticions...
+            ax.plot(pivot.index, pivot.values, color=color, alpha=0.15, lw=0.8)   # ... una línia fina per ordre
+            ax.fill_between(pivot.index, mean - std, mean + std, color=color, alpha=0.2)
+        ax.plot(pivot.index, mean, marker="o", color=color, label=name)
+
+    ax.set_xlabel("Persones de MotionSense afegides al train (a més de tot UCI train)")
+    ax.set_ylabel(f"Resultat sobre el test de MotionSense ({n_test_subjects} persones)")
+    ax.set_title("Cross-domain UCI → MotionSense (Random Forest)")
+    ax.set_xticks(sorted(results["n_ms_subjects"].unique()))
+    ax.grid(alpha=0.3)
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+
+
+# ------------------------------------------------------ PROGRAMA PRINCIPAL
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--train", default="data_work/common_dataset/split/train.csv")
+    parser.add_argument("--test", default="data_work/common_dataset/split/test.csv")
+    parser.add_argument("--output-dir", default="results/week4/cross_domain_UCI_to_MS")
+    parser.add_argument("--seed", type=int, default=42, help="Llavor (RF i ordre de les persones)")
+    parser.add_argument("--repeats", type=int, default=1, help="Nombre d'ordres diferents a provar")
+    args = parser.parse_args()
+
+    # 1. Llegir les dades
+    train_df = pd.read_csv(args.train)
+    test_df = pd.read_csv(args.test)
+    features = [c for c in train_df.columns if c not in META_COLS]
+    assert set(features) == {c for c in test_df.columns if c not in META_COLS}, \
+        "train.csv i test.csv no tenen les mateixes característiques"
+
+    # 2. Definir train i test
+    uci_train = train_df[train_df["dataset"] == "uci"]
+    ms_train = train_df[train_df["dataset"] == "ms"]
+    ms_test = test_df[test_df["dataset"] == "ms"]              # EL TEST: només MotionSense
+    X_test, y_test = ms_test[features].to_numpy(), ms_test["label"].to_numpy()
+
+    # Comprovació de seguretat: cap persona del test pot ser al train
+    overlap = set(ms_test["subject_global"]) & set(train_df["subject_global"])
+    assert not overlap, f"Subjectes de test dins del train: {sorted(overlap)}"
+
+    ms_subjects = sorted(ms_train["subject_global"].unique())
+    n_test_subjects = ms_test["subject_global"].nunique()
+    print(f"UCI train: {len(uci_train)} finestres | MS train: {len(ms_subjects)} persones "
+          f"({len(ms_train)} finestres) | MS test: {n_test_subjects} persones ({len(ms_test)} finestres)")
+
+    # 3 i 4. Punt 0 + afegir persones d'una en una (repetit amb diferents ordres si es demana)
+    all_rows = []
+    for r in range(args.repeats):
+        rng = np.random.default_rng(args.seed + r)             # cada repetició: un ordre diferent
+        order = list(rng.permutation(ms_subjects))
+        print(f"\nOrdre {r}: {order}")
+        all_rows += run_one_order(order, uci_train, ms_train, features, X_test, y_test, args.seed, r)
+
+    # 5. Desar resultats i gràfic
+    results = pd.DataFrame(all_rows)
+    out = Path(args.output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    results.to_csv(out / "cross_domain_results.csv", index=False)
+    plot_curve(results, out / "cross_domain_curve.png", n_test_subjects)
+
+    print("\n== Mitjana per nombre de persones MS afegides ==")
+    print(results.groupby("n_ms_subjects")[["accuracy", "f1_macro"]].mean().round(4).to_string())
+    print(f"\nDesat a {out}/ : cross_domain_results.csv, cross_domain_curve.png")
+
+
+if __name__ == "__main__":
+    main()
